@@ -69,6 +69,7 @@ fun stateText(state: String) = when (state) {
     val history by vm.history.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val archivePrepared by vm.archivePrepared.collectAsStateWithLifecycle()
+    val archiveWarnings by vm.archiveWarnings.collectAsStateWithLifecycle()
     val accountEmail by vm.accountEmail.collectAsStateWithLifecycle()
     val connectionOk by vm.connectionOk.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(4) }
@@ -172,7 +173,7 @@ fun stateText(state: String) = when (state) {
                         }
                     })
                 2 -> ComposeScreen(settings, draft, busy, minimize, { minimize = it }, vm::updateSettings,
-                    { vm.prepare(minimize) }, { confirmation = true })
+                    { vm.prepare(minimize) }, { confirmation = true }, archiveWarnings)
                 3 -> SendingScreen(activeHistory, busy, vm::recover, vm::cancelBatch, vm::retry, { resolving = it })
                 4 -> SettingsScreen(settings, accountEmail, connectionOk, history, busy, vm::updateSettings,
                     vm::saveAccount, vm::testAccount, { export.launch("정산자료_발송내역.csv") }, vm::clearTemporary,
@@ -193,7 +194,7 @@ fun stateText(state: String) = when (state) {
         confirmButton = { TextButton({ newWorkConfirmation = false; vm.newWork(); tab = 0 }) { Text("새 작업 시작") } },
         dismissButton = { TextButton({ newWorkConfirmation = false }) { Text("취소") } })
     if (confirmation) AlertDialog(onDismissRequest = { confirmation = false }, title = { Text("발송 전 마지막 확인") },
-        text = { Text("${draft.size}개 메일을 ${settings.recipient}로 순차 발송합니다. 수신자, 첨부파일과 기관 승인 정책을 모두 확인했습니까?") },
+        text = { Text("${draft.size}개 메일을 ${settings.recipient}로 순차 발송합니다. 수신자, 첨부파일과 기관 승인 정책을 모두 확인했습니까?"+if(archiveWarnings.isEmpty()) "" else "\n압축 조각 확인사항 "+archiveWarnings.size+"건이 있습니다. 선택한 파일만 발송합니다.") },
         confirmButton = { TextButton({ confirmation = false; vm.approve(); tab = 3 }) { Text("확인한 목록 발송") } },
         dismissButton = { TextButton({ confirmation = false }) { Text("다시 검토") } })
     pdfWarning?.let { doc -> AlertDialog(onDismissRequest = { pdfWarning = null }, title = { Text("PDF 분할 확인") },
@@ -258,7 +259,7 @@ fun stateText(state: String) = when (state) {
         dismissButton = { TextButton({ packDoc = null }) { Text("취소") } }) }
     if (archiveMailDialog) AlertDialog(onDismissRequest={archiveMailDialog=false},title={Text("선택 압축파일 자동 메일 구성")},
         text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            Text("선택한 ZIP·분할 조각만 메일로 구성합니다. 조각은 순서대로 묶고, 메일당 첨부 합계는 10MB 이하입니다. 마지막 승인 전에는 발송하지 않습니다.")
+            Text("선택한 ZIP·분할 조각만 메일로 구성합니다. 선택 순서·조각 번호와 관계없이 구성하며 메일당 첨부 합계는 10MB 이하입니다. 마지막 승인 전에는 발송하지 않습니다.")
             Field(mailRecipient,{mailRecipient=it},"수신자 이메일",!busy,keyboard=KeyboardType.Email)
             Field(mailTitle,{mailTitle=it},"메일 제목",!busy)
             Field(mailMessageMB,{mailMessageMB=it},"인코딩 후 메시지 한도 MB",!busy,keyboard=KeyboardType.Number)
@@ -378,10 +379,16 @@ fun stateText(state: String) = when (state) {
 
 @Composable private fun ComposeScreen(
     settings: Settings, draft: List<MailRow>, busy: Boolean, minimize: Boolean,
-    onMinimize: (Boolean) -> Unit, onSettings: (Settings) -> Unit, onPrepare: () -> Unit, onApprove: () -> Unit
+    onMinimize: (Boolean) -> Unit, onSettings: (Settings) -> Unit, onPrepare: () -> Unit, onApprove: () -> Unit,
+    archiveWarnings: List<String> = emptyList()
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { PageHeading("메일 구성", "수신자와 첨부 목록을 확인하고 발송을 준비하세요.") }
+        if (archiveWarnings.isNotEmpty()) item { SectionCard("압축 조각 확인사항", "선택한 파일만 발송할 수 있습니다.", Icons.Outlined.Info) {
+            Text("선택 순서는 전송에 영향을 주지 않습니다. 압축을 풀 때는 수신자에게 모든 조각이 있어야 합니다.",style=MaterialTheme.typography.bodySmall)
+            archiveWarnings.take(8).forEach { Text(it,style=MaterialTheme.typography.bodySmall) }
+            if(archiveWarnings.size>8) Text("외 "+(archiveWarnings.size-8)+"건",style=MaterialTheme.typography.bodySmall)
+        } }
         item { SectionCard("받는 사람과 제목", "메일마다 순번을 자동으로 붙입니다.", Icons.Outlined.Email) {
             Field(settings.job, { onSettings(settings.copy(job = it)) }, "작업명", !busy)
             Field(settings.recipient, { onSettings(settings.copy(recipient = it)) }, "수신자 이메일", !busy, keyboard = KeyboardType.Email)

@@ -68,6 +68,10 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > preview-badging.txt
           grep "package: name='kr.local.settlement.preview'" preview-badging.txt
           grep 'application-icon-' preview-badging.txt
+          mkdir -p previous-preview
+          curl --fail --location --retry 3 https://github.com/std07912/mail-control/releases/download/v0.5.0-preview/app-preview.apk -o previous-preview/app-preview.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs previous-preview/app-preview.apk > previous-preview/signature.txt
+          diff <(grep 'certificate SHA-256 digest' previous-preview/signature.txt) <(grep 'certificate SHA-256 digest' preview-signature.txt)
       - uses: actions/upload-artifact@v4
         with:
           name: archive-mail-preview-apk
@@ -132,4 +136,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           sha256sum dist/app-preview.apk > dist/app-preview.apk.sha256
-          gh release create v0.5.0-preview dist/app-preview.apk dist/app-preview.apk.sha256 --target '${{ github.sha }}' --title '정산전송 새버전 · 압축파일 10MB 자동 메일 구성' --notes '기존 앱을 유지하고 나란히 설치하는 별도 앱입니다. 기존 앱을 덮어쓰거나 데이터를 이전하지 않습니다. 새 앱에서 계정을 한 번 저장하세요. ZIP을 분할하고 메일당 첨부 합계 10MB 이하로 자동 구성합니다. 이미 분할한 .z01+.zip 선택도 지원하며 누락 조각과 실제 MIME 크기를 검사합니다. 메일 전체 크기 기본 14MB는 인코딩 여유이고 기관의 전체 메시지 한도가 있으면 설정에 반영하세요. 모든 메일 목록을 검토하고 최종 승인한 뒤 순차 발송합니다. 실제 업무자료가 아닌 더미와 테스트 계정으로 먼저 확인하세요.' --prerelease
+          gh release create v0.5.1-preview dist/app-preview.apk dist/app-preview.apk.sha256 --target '${{ github.sha }}' --title '정산전송 새버전 · 순번과 관계없이 압축 조각 전송' --notes 'v0.5.0 새버전에 삭제 없이 업데이트하세요. ZIP 조각 번호가 연속하지 않거나 마지막 ZIP을 선택하지 않았어도 선택한 파일만 메일로 구성합니다. 조각 누락 가능성은 확인사항으로 표시하며 발송을 차단하지 않습니다. 파일명과 선택 순서는 그대로 유지하고 첨부 합계 10MB 및 실제 MIME 크기는 검사합니다. 압축을 풀 때 수신자에게 모든 조각이 필요하다는 안내를 표시합니다. 최종 승인 후 순차 발송합니다.' --prerelease

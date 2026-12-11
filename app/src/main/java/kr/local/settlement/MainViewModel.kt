@@ -38,6 +38,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _busy = MutableStateFlow(false); val busy = _busy.asStateFlow()
     private val _message = MutableStateFlow(""); val message = _message.asStateFlow()
     private val _draft = MutableStateFlow<List<MailRow>>(emptyList()); val draft = _draft.asStateFlow()
+    private val _archiveWarnings = MutableStateFlow<List<String>>(emptyList())
+    val archiveWarnings = _archiveWarnings.asStateFlow()
     private val _archivePrepared = MutableStateFlow(0)
     val archivePrepared = _archivePrepared.asStateFlow()
     val history = dao.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -131,7 +133,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             selectionStore.finishWrite(stream)
         } catch (e: Exception) { selectionStore.failWrite(stream); throw e }
     }
-    private fun invalidateDraft() { _draft.value.forEach { File(it.eml).delete() }; _draft.value = emptyList() }
+    private fun invalidateDraft() { _draft.value.forEach { File(it.eml).delete() }; _draft.value = emptyList(); _archiveWarnings.value = emptyList() }
     private fun add(incoming: List<Doc>, sourceId: String? = null, sourceNote: String = "", preserveParts: Boolean = false) {
         var base = _docs.value.map { if (it.id == sourceId) it.copy(included = false, note = sourceNote) else it }
         val hashes = base.map { it.sha256 }.toMutableSet()
@@ -222,9 +224,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             invalidateDraft()
             _docs.value = plan.documents
             settings.value = s
+            _archiveWarnings.value = plan.warnings
             _draft.value = plan.rows
             _archivePrepared.value += 1
-            _message.value = "압축파일 ${plan.rows.size}개 메일 자동 구성 완료 · 첨부 합계 최대 10MB · 전체 검토 후 발송 승인하세요."
+            _message.value = "압축파일 ${plan.rows.size}개 메일 자동 구성 완료 · 첨부 합계 최대 10MB · 전체 검토 후 발송 승인하세요."+if(plan.warnings.isNotEmpty()) " · 조각 확인사항 "+plan.warnings.size+"건(전송 가능)" else ""
         } catch (e: Exception) {
             runCatching { persistSelection(previous) }
             plan.discard();throw e
@@ -263,7 +266,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateSettings(value: Settings) {
         if (_busy.value) return
         settings.value = value
-        _draft.value.forEach { File(it.eml).delete() }; _draft.value = emptyList()
+        _draft.value.forEach { File(it.eml).delete() }; _draft.value = emptyList(); _archiveWarnings.value = emptyList()
         prefs.edit().putString("recipient", value.recipient).putString("title", value.title).putString("job", value.job)
             .putString("attachMB", value.attachMB).putString("fileMB", value.fileMB).putString("messageMB", value.messageMB)
             .putString("pdfMB", value.pdfMB).putString("interval", value.interval).putString("approved", value.approved).apply()
@@ -283,7 +286,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun prepare(minimize: Boolean) = runTask("메일 구성 및 실제 MIME 크기 검증") {
         invalidateDraft(); val s = settings.value
-        _draft.value = Mailer.prepare(context, docs.value, s.policy(), minimize, s.recipient.trim(), s.title, s.job, s.seconds())
+        val selected=docs.value.filter { it.included }
+        val warnings=if(selected.isNotEmpty() && selected.all { isArchiveName(it.name) }) archiveSelectionWarnings(selected) else emptyList()
+        _draft.value = Mailer.prepare(context, docs.value, s.policy(), minimize, s.recipient.trim(), s.title, s.job, s.seconds(),
+            archiveNotice=if(warnings.isEmpty()) "" else "일부 조각만 선택되었을 수 있습니다. 모든 조각을 받았는지 확인해 주세요.")
+        _archiveWarnings.value = warnings
     }
     fun approve() = runTask("승인된 작업 등록") {
         val rows = _draft.value; require(rows.isNotEmpty())

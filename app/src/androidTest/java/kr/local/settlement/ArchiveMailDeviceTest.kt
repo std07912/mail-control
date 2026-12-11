@@ -63,12 +63,22 @@ class ArchiveMailDeviceTest {
             assertEquals(parts.map{it.name},actual)
             assertEquals(countBefore,dao.all().size) // Preparation must not insert/schedule a send.
             second=ArchiveMailPlanner(context).fromExisting(parts.reversed(),settings,settings.recipient,"이미 분할된 자료","14",true)
-            assertEquals(parts.map{it.name},second!!.rows.flatMap{parseDocs(it.attachments)}.map{it.name})
+            assertEquals(parts.reversed().map{it.name},second!!.rows.flatMap{parseDocs(it.attachments)}.map{it.name})
             second!!.discard();second=null
             assertTrue(parts.all{File(it.path).exists()}) // Provided volumes are never deleted on discard.
             val missing=parts.filterNot{it.name.endsWith(".z02")}
-            try {ArchiveMailPlanner(context).fromExisting(missing,settings,settings.recipient,"누락","14",true);fail("Missing volume must be blocked")}
-            catch(_:IllegalArgumentException){}
+            val partial=ArchiveMailPlanner(context).fromExisting(missing,settings,settings.recipient,"선택 조각","14",true)
+            try {
+                assertTrue(partial.warnings.isNotEmpty())
+                assertEquals(missing.map { it.name },partial.rows.flatMap { parseDocs(it.attachments) }.map { it.name })
+                assertTrue(partial.rows.all { parseDocs(it.attachments).sumOf { d->d.size } <= 10*MB })
+            } finally { partial.discard() }
+            val volumeOnly=ArchiveMailPlanner(context).fromExisting(listOf(parts[1]),settings,settings.recipient,"한 조각","14",true)
+            try {
+                assertTrue(volumeOnly.warnings.isNotEmpty())
+                assertEquals(listOf(parts[1].name),volumeOnly.rows.flatMap { parseDocs(it.attachments) }.map { it.name })
+                assertEquals(countBefore,dao.all().size)
+            } finally { volumeOnly.discard() }
         } finally {
             second?.discard();first?.discard();File(source.path).delete()
             if(previous==null)store.clear() else store.save(previous.first,previous.second)

@@ -3,28 +3,37 @@ package kr.local.settlement
 const val ARCHIVE_MAIL_LIMIT = 10 * MB
 fun isArchiveName(name: String): Boolean = name.endsWith(".zip",true) || Regex("(?i).*\\.z[0-9]{2,4}").matches(name)
 
-/** Validate every volume is selected and preserve source names; never deduplicate volumes by hash. */
+/** Validate transport constraints only. Selection order and missing volumes never block mail. */
 fun validatedArchives(files: List<Doc>): List<Doc> {
     require(files.isNotEmpty()) { "보낼 ZIP 또는 분할 압축 조각을 선택하세요." }
     require(files.all { isArchiveName(it.name) }) { "이 기능에는 ZIP·.z01 형식만 선택하세요." }
     require(files.all { it.size in 1..ARCHIVE_MAIL_LIMIT }) { "개별 조각이 10MB를 넘습니다. 원본 ZIP을 10MB 이하로 다시 분할하세요." }
     require(files.map { it.name.lowercase() }.toSet().size == files.size) { "이름이 같은 압축 조각이 있습니다." }
-    val groups = files.groupBy { it.name.substringBeforeLast('.').lowercase() }
-    val ordered = mutableListOf<Doc>()
-    groups.values.forEach { archive ->
-        val master = archive.singleOrNull { it.name.endsWith(".zip",true) }
-        val volumes = archive.filterNot { it.name.endsWith(".zip",true) }.sortedBy {
-            it.name.substringAfterLast('.').drop(1).toInt()
+    return files.map { it.copy(included=true) }
+}
+
+/** Advisory reconstruction checks. Do not rename, reorder, remove, or block selected files. */
+fun archiveSelectionWarnings(files: List<Doc>): List<String> {
+    val warnings=mutableListOf<String>()
+    files.groupBy { it.name.substringBeforeLast('.').lowercase() }.values.forEach { archive ->
+        val master=archive.firstOrNull { it.name.endsWith(".zip",true) }
+        val volumes=archive.filter { isArchiveName(it.name) && !it.name.endsWith(".zip",true) }
+        val label=master?.name ?: archive.first().name.substringBeforeLast('.')
+        val numbers=volumes.mapNotNull { it.name.substringAfterLast('.').drop(1).toIntOrNull() }.toSet()
+        val missing=(1..(numbers.maxOrNull() ?: 0)).filter { it !in numbers }
+        if (missing.isNotEmpty()) {
+            val names=missing.take(6).joinToString(", ") { "z"+it.toString().padStart(2,'0') }
+            warnings += label+": 선택 목록에 "+names+(if(missing.size>6) " 외 "+(missing.size-6)+"개" else "")+"가 없습니다. 이미 전달한 조각인지 확인하세요."
         }
-        require(master != null) { "${archive.first().name}: 마지막 .zip 파일도 함께 선택하세요." }
-        volumes.forEachIndexed { index, volume ->
-            val expected = "z"+(index+1).toString().padStart(2,'0')
-            require(volume.name.substringAfterLast('.').lowercase() == expected) { "${master.name}: 분할 조각 ${expected}가 누락되었거나 순번이 잘못되었습니다." }
+        if (0 in numbers) warnings += label+": 0번 조각이 선택되어 있습니다. 원래 파일명을 확인하세요."
+        if (master==null) warnings += label+": 마지막 .zip은 선택하지 않았습니다. 선택한 조각만 발송할 수 있습니다."
+        else {
+            runCatching { verifyArchiveEndRecords(archive) }.exceptionOrNull()?.let {
+                warnings += (it.message ?: (label+": ZIP 구성 확인 불가"))+". 확인용 안내이며 전송은 가능합니다."
+            }
         }
-        ordered += volumes
-        ordered += master
     }
-    return ordered.map { it.copy(included=true) }
+    return warnings.distinct()
 }
 
 /** Leave room for base64 line wrapping and headers before compressing; MIME is measured again. */

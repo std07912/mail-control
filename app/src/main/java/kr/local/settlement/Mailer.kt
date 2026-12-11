@@ -68,7 +68,7 @@ object Mailer {
         finally { runCatching { transport.close() } }
     }
     suspend fun prepare(context: Context, docs: List<Doc>, policy: Policy, minimize: Boolean,
-        recipient: String, title: String, job: String, interval: Long): List<MailRow> = withContext(Dispatchers.IO) {
+        recipient: String, title: String, job: String, interval: Long, archiveNotice: String = ""): List<MailRow> = withContext(Dispatchers.IO) {
         address(recipient)
         require(title.isNotBlank() && title.length <= 150 && !title.contains('\r') && !title.contains('\n')) { "제목을 확인하세요 (150자 이하)." }
         val user = SecretStore(context).read()?.first ?: error("설정에서 네이버 계정을 먼저 저장하세요.")
@@ -85,9 +85,9 @@ object Mailer {
                     setFrom(address(user)); setRecipient(Message.RecipientType.TO, address(recipient))
                     setSubject(subject, "UTF-8"); sentDate = Date()
                     val multipart = MimeMultipart("mixed")
-                    val archiveHint = if (docs.any { isArchiveName(it.name) && !it.name.endsWith(".zip",true) })
+                    val archiveHint = if (docs.any { isArchiveName(it.name) && !it.name.endsWith(".zip",true) } || archiveNotice.isNotBlank())
                         "\n분할 압축 자료입니다. 전체 메일의 모든 조각을 같은 폴더에 저장한 뒤 마지막 .zip 파일을 호환 압축 앱에서 열어 주세요. 조각 일부만으로는 해제되지 않습니다." else ""
-                    multipart.addBodyPart(MimeBodyPart().apply { setText("${job}\n정산자료 ${index + 1}/${groups.size}\n첨부 문서를 확인해 주세요.$archiveHint", "UTF-8") })
+                    multipart.addBodyPart(MimeBodyPart().apply { setText("${job}\n정산자료 ${index + 1}/${groups.size}\n첨부 문서를 확인해 주세요.$archiveHint\n$archiveNotice", "UTF-8") })
                     files.forEach { doc -> multipart.addBodyPart(MimeBodyPart().apply {
                         dataHandler = DataHandler(object : FileDataSource(File(doc.path)) {
                             override fun getContentType(): String = when (doc.name.substringAfterLast('.').lowercase()) {

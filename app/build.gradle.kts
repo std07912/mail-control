@@ -11,8 +11,8 @@ android {
         applicationId = "kr.local.settlement"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.5.0"
+        versionCode = 9
+        versionName = "0.5.1"
         manifestPlaceholders["appLabel"] = "정산자료 전송 도우미"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

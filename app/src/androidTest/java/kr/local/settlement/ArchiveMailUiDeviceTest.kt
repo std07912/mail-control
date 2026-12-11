@@ -49,11 +49,11 @@ class ArchiveMailUiDeviceTest {
             dir.deleteRecursively()
         }
     }
-    @Test fun selectedZipOpensMailReviewAndNeverSendsBeforeApproval() {
+    @Test fun partialVolumeOpensWarningAndMailReviewWithoutSending() {
         val context=ui.activity
         val vm=ViewModelProvider(ui.activity)[MainViewModel::class.java]
         val store=SecretStore(context);val previous=store.read()
-        val source=File(context.filesDir,"documents/mail-ui-${UUID.randomUUID()}.zip").apply{parentFile!!.mkdirs()}
+        val source=File(context.filesDir,"documents/mail-ui-${UUID.randomUUID()}.z05").apply{parentFile!!.mkdirs()}
         ZipOutputStream(source.outputStream(),Charsets.UTF_8).use{zip->
             zip.putNextEntry(ZipParameters().apply{fileNameInZip="검증.pdf"});zip.write(byteArrayOf(1,2,3,4));zip.closeEntry()
         }
@@ -76,6 +76,8 @@ class ArchiveMailUiDeviceTest {
             ui.onNodeWithText("메일 목록 자동 구성").performClick()
             ui.waitUntil(20000){!vm.busy.value&&vm.draft.value.isNotEmpty()}
             ui.onNodeWithText("메일 구성").assertIsDisplayed()
+            ui.onNodeWithText("압축 조각 확인사항").assertIsDisplayed()
+            assertTrue(vm.archiveWarnings.value.isNotEmpty())
             ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("전체 검토 후 발송 승인"))
             ui.onNodeWithText("전체 검토 후 발송 승인").assertIsDisplayed()
             assertEquals("receiver@example.com",vm.draft.value.single().recipient)
