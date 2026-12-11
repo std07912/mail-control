@@ -140,7 +140,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val unique = incoming.filter {
             // Equal volume bytes at different positions are still required for reassembly.
             val keep = if (preserveParts) true else if (isArchiveName(it.name)) {
-                archiveTokens.add(it.name.lowercase() + ":" + it.sha256).also { if (it) hashes.add(it.sha256) }
+                val added = archiveTokens.add(it.name.lowercase() + ":" + it.sha256)
+                if (added) hashes.add(it.sha256)
+                added
             } else hashes.add(it.sha256)
             if (keep) true else {
                 duplicateFiles += File(it.path)
