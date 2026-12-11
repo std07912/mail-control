@@ -12,6 +12,7 @@ permissions:
   actions: read
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -97,6 +98,7 @@ jobs:
           retention-days: 7
 
   device-check:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -144,5 +146,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           sha256sum dist/app-debug.apk > dist/app-debug.apk.sha256
-          gh release create v0.4.1-debug dist/app-debug.apk dist/app-debug.apk.sha256 --target '${{ github.sha }}' --title '정산자료 전송 도우미 v0.4.1 · 새 앱 아이콘' --notes '승인한 청록색 문서·봉투·전송 화살표 아이콘을 홈 화면과 앱 목록에 적용했습니다. Android 적응형 아이콘과 원형 표시를 지원합니다. v0.4.0과 서명 일치를 확인하며 삭제 없이 업데이트할 수 있습니다. 기존 ZIP·PDF·메일 기능을 포함합니다.' --prerelease
+          gh release create v0.5.0-debug dist/app-debug.apk dist/app-debug.apk.sha256 --target '${{ github.sha }}' --title '정산자료 전송 도우미 v0.5.0 · 10MB 압축파일 자동 메일 구성' --notes '승인한 청록색 문서·봉투·전송 화살표 아이콘을 홈 화면과 앱 목록에 적용했습니다. Android 적응형 아이콘과 원형 표시를 지원합니다. v0.4.0과 서명 일치를 확인하며 삭제 없이 업데이트할 수 있습니다. 기존 ZIP·PDF·메일 기능을 포함합니다.' --prerelease
+
 

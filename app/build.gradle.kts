@@ -11,8 +11,9 @@ android {
         applicationId = "kr.local.settlement"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.4.1"
+        versionCode = 8
+        versionName = "0.5.0"
+        manifestPlaceholders["appLabel"] = "정산자료 전송 도우미"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs.getByName("debug") {
@@ -23,6 +24,22 @@ android {
             keyPassword = "android"
         }
     }
+    signingConfigs.create("preview") {
+        storeFile = System.getenv("SETTLEMENT_PREVIEW_KEY")?.let { file(it) }
+            ?: signingConfigs.getByName("debug").storeFile
+        storePassword = "android"
+        keyAlias = "androiddebugkey"
+        keyPassword = "android"
+    }
+    buildTypes.create("preview") {
+        initWith(buildTypes.getByName("debug"))
+        applicationIdSuffix = ".preview"
+        versionNameSuffix = "-preview"
+        signingConfig = signingConfigs.getByName("preview")
+        manifestPlaceholders["appLabel"] = "정산전송 새버전"
+        matchingFallbacks += listOf("debug")
+    }
+    testBuildType = "preview"
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
@@ -54,5 +71,7 @@ dependencies {
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.12.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    add("previewImplementation", "androidx.compose.ui:ui-test-manifest")
 }
+
 

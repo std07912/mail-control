@@ -15,7 +15,7 @@ import org.json.JSONObject
 
 data class Settings(
     val recipient: String = "", val title: String = "정산자료", val job: String = "사후정산",
-    val attachMB: String = "9", val fileMB: String = "9", val messageMB: String = "13", val pdfMB: String = "9",
+    val attachMB: String = "10", val fileMB: String = "10", val messageMB: String = "14", val pdfMB: String = "9",
     val interval: String = "30", val approved: String = "pdf,xls,xlsx,doc,docx,hwp,hwpx,jpg,jpeg,png"
 ) {
     fun policy(): Policy {
@@ -38,10 +38,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _busy = MutableStateFlow(false); val busy = _busy.asStateFlow()
     private val _message = MutableStateFlow(""); val message = _message.asStateFlow()
     private val _draft = MutableStateFlow<List<MailRow>>(emptyList()); val draft = _draft.asStateFlow()
+    private val _archivePrepared = MutableStateFlow(0)
+    val archivePrepared = _archivePrepared.asStateFlow()
     val history = dao.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     var settings = MutableStateFlow(Settings(
         prefs.getString("recipient", "")!!, prefs.getString("title", "정산자료")!!, prefs.getString("job", "사후정산")!!,
-        prefs.getString("attachMB", "9")!!, prefs.getString("fileMB", "9")!!, prefs.getString("messageMB", "13")!!,
+        prefs.getString("attachMB", "10")!!, prefs.getString("fileMB", "10")!!, prefs.getString("messageMB", "14")!!,
         prefs.getString("pdfMB", "9")!!, prefs.getString("interval", "30")!!,
         prefs.getString("approved", Settings().approved)!!
     )); private set
@@ -201,6 +203,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _message.value = "ZIP ${parts.size}개 생성 완료. 메일 구성에서 전체 목록을 확인한 뒤 발송하세요."
         } catch (e: Exception) { parts.forEach { File(it.path).delete() };throw e }
     }
+    private suspend fun commitArchivePlan(plan: PreparedArchiveMail) {
+        val previous = _docs.value
+        try {
+            currentCoroutineContext().ensureActive()
+            persistSelection(plan.documents)
+            val s = plan.settings
+            check(prefs.edit().putString("recipient",s.recipient).putString("title",s.title)
+                .putString("attachMB",s.attachMB).putString("fileMB",s.fileMB)
+                .putString("messageMB",s.messageMB).putString("approved",s.approved).commit())
+            invalidateDraft()
+            _docs.value = plan.documents
+            settings.value = s
+            _draft.value = plan.rows
+            _archivePrepared.value += 1
+            _message.value = "압축파일 ${plan.rows.size}개 메일 자동 구성 완료 · 첨부 합계 최대 10MB · 전체 검토 후 발송 승인하세요."
+        } catch (e: Exception) {
+            runCatching { persistSelection(previous) }
+            plan.discard();throw e
+        }
+    }
+    fun prepareArchiveSelection(recipient: String, title: String, messageMB: String, approved: Boolean) = runTask("압축 조각 자동 메일 구성") {
+        val files = _docs.value.filter { it.included }
+        val plan = ArchiveMailPlanner(context).fromExisting(files,settings.value,recipient,title,messageMB,approved)
+        commitArchivePlan(plan)
+    }
+    fun repackAndPrepare(doc: Doc, recipient: String, title: String, messageMB: String,
+                         encoding: String, splitArchive: Boolean, approved: Boolean) = runTask("ZIP 분할 및 자동 메일 구성") {
+        val plan = ArchiveMailPlanner(context).fromZip(doc,settings.value,recipient,title,messageMB,encoding,splitArchive,approved) { _message.value=it }
+        commitArchivePlan(plan)
+    }
     fun split(doc: Doc) = runTask("PDF 분할: 실제 크기 확인 중") {
         val size = settings.value.pdfMB.toLongOrNull() ?: error("PDF 목표 크기를 입력하세요.")
         require(size in 1..9) { "PDF 목표 크기는 1~9MB" }
@@ -293,4 +325,5 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         File(context.filesDir, "outbox").deleteRecursively()
     }
 }
+
 

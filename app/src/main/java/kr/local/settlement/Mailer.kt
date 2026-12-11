@@ -85,7 +85,9 @@ object Mailer {
                     setFrom(address(user)); setRecipient(Message.RecipientType.TO, address(recipient))
                     setSubject(subject, "UTF-8"); sentDate = Date()
                     val multipart = MimeMultipart("mixed")
-                    multipart.addBodyPart(MimeBodyPart().apply { setText("${job}\n정산자료 ${index + 1}/${groups.size}\n첨부 문서를 확인해 주세요.", "UTF-8") })
+                    val archiveHint = if (docs.any { isArchiveName(it.name) && !it.name.endsWith(".zip",true) })
+                        "\n분할 압축 자료입니다. 전체 메일의 모든 조각을 같은 폴더에 저장한 뒤 마지막 .zip 파일을 호환 압축 앱에서 열어 주세요. 조각 일부만으로는 해제되지 않습니다." else ""
+                    multipart.addBodyPart(MimeBodyPart().apply { setText("${job}\n정산자료 ${index + 1}/${groups.size}\n첨부 문서를 확인해 주세요.$archiveHint", "UTF-8") })
                     files.forEach { doc -> multipart.addBodyPart(MimeBodyPart().apply {
                         dataHandler = DataHandler(object : FileDataSource(File(doc.path)) {
                             override fun getContentType(): String = when (doc.name.substringAfterLast('.').lowercase()) {
@@ -207,3 +209,4 @@ class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         } catch (e: Exception) { Result.failure() }
     }
 }
+

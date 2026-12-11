@@ -68,6 +68,7 @@ fun stateText(state: String) = when (state) {
     val draft by vm.draft.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val archivePrepared by vm.archivePrepared.collectAsStateWithLifecycle()
     val accountEmail by vm.accountEmail.collectAsStateWithLifecycle()
     val connectionOk by vm.connectionOk.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(4) }
@@ -75,6 +76,7 @@ fun stateText(state: String) = when (state) {
     LaunchedEffect(busy) {
         if (!busy && !initialNavigationDone) { initialNavigationDone = true; if (accountEmail.isNotEmpty()) tab = 0 }
     }
+    LaunchedEffect(archivePrepared) { if (archivePrepared > 0) tab = 2 }
     var minimize by rememberSaveable { mutableStateOf(false) }
     var newWorkConfirmation by remember { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf(false) }
@@ -82,8 +84,13 @@ fun stateText(state: String) = when (state) {
     var zipDoc by remember { mutableStateOf<Doc?>(null) }
     var zipEncoding by rememberSaveable { mutableStateOf("AUTO") }
     var packDoc by remember { mutableStateOf<Doc?>(null) }
-    var packLimit by rememberSaveable { mutableStateOf("9") }
-    var packSplit by rememberSaveable { mutableStateOf(false) }
+    var packLimit by rememberSaveable { mutableStateOf("10") }
+    var packSplit by rememberSaveable { mutableStateOf(true) }
+    var packAutoMail by rememberSaveable { mutableStateOf(true) }
+    var archiveMailDialog by remember { mutableStateOf(false) }
+    var mailRecipient by rememberSaveable { mutableStateOf("") }
+    var mailTitle by rememberSaveable { mutableStateOf("정산자료") }
+    var mailMessageMB by rememberSaveable { mutableStateOf("14") }
     var packApproved by remember { mutableStateOf(false) }
     var zipItems by remember { mutableStateOf<List<String>>(emptyList()) }
     var problem by remember { mutableStateOf("") }
@@ -141,7 +148,11 @@ fun stateText(state: String) = when (state) {
             when (tab) {
                 0, 1 -> FilesScreen(docs, policy, tab == 1, busy,
                     onAdd = { files.launch(arrayOf("*/*")) }, onFolder = { folder.launch(null) },
-                    onSort = vm::sort, onExclude = vm::excludeUnapprovedSelection, onToggle = vm::toggle,
+                    onArchiveMail = {
+                        mailRecipient = settings.recipient;mailTitle = settings.title
+                        mailMessageMB = if (settings.messageMB == "13") "14" else settings.messageMB
+                        packApproved = false;archiveMailDialog = true
+                    }, onSort = vm::sort, onExclude = vm::excludeUnapprovedSelection, onToggle = vm::toggle,
                     onMove = vm::move, onSplit = { pdfWarning = it }, onNext = { tab = if (tab == 0) 1 else 2 },
                     onPreview = { doc ->
                         runCatching {
@@ -207,14 +218,24 @@ fun stateText(state: String) = when (state) {
                     }, label = { Text(label) })
                 }
             }
-            OutlinedButton({ packDoc = doc; zipDoc = null; packApproved = false }, enabled = zipItems.isNotEmpty()) { Text("소용량 ZIP 만들기") }
+            OutlinedButton({ packDoc = doc; zipDoc = null; packApproved = false;mailRecipient = settings.recipient;mailTitle = settings.title;mailMessageMB = if(settings.messageMB == "13") "14" else settings.messageMB }, enabled = zipItems.isNotEmpty()) { Text("소용량 ZIP 만들기") }
             LazyColumn(Modifier.heightIn(max = 300.dp)) { items(zipItems) { Text(it, Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodySmall) } }
         } },
         confirmButton = { TextButton({ zipDoc = null; vm.extract(doc, zipEncoding) }, enabled = zipItems.isNotEmpty()) { Text("승인된 문서 해제") } }, dismissButton = { TextButton({ zipDoc = null }) { Text("취소") } }) }
     packDoc?.let { doc -> AlertDialog(onDismissRequest = { packDoc = null }, title = { Text("소용량 ZIP 구성") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(doc.name)
-            Field(packLimit, { packLimit = it }, "파일당 목표 MB (기본 9)", !busy, keyboard = KeyboardType.Number)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(packAutoMail, { packAutoMail = it });Text("압축 후 메일 목록까지 자동 구성")
+            }
+            if (!packAutoMail) Field(packLimit, { packLimit = it }, "파일당 목표 MB (기본 10)", !busy, keyboard = KeyboardType.Number)
+            else {
+                Hint("첨부 합계 최대 10MB. 이 ZIP만 새 작업으로 구성하며 기존 원본·이력·승인된 발송 작업은 유지합니다.")
+                Field(mailRecipient,{mailRecipient=it},"수신자 이메일",!busy,keyboard=KeyboardType.Email)
+                Field(mailTitle,{mailTitle=it},"메일 제목",!busy)
+                Field(mailMessageMB,{mailMessageMB=it},"인코딩 후 메시지 한도 MB",!busy,keyboard=KeyboardType.Number)
+                Text("기본 14MB는 첨부 10MB의 인코딩 여유입니다. 기관의 전체 메시지 제한이 따로 있으면 낮춰 주세요.",style=MaterialTheme.typography.bodySmall)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(!packSplit, { packSplit = false }); Text("독립 ZIP 여러 개")
             }
@@ -230,9 +251,22 @@ fun stateText(state: String) = when (state) {
             }
         } },
         confirmButton = { TextButton({
-            packDoc = null; vm.repack(doc,packLimit,packSplit,zipEncoding,packApproved)
-        }, enabled = !busy && packApproved) { Text("압축 만들기") } },
+            packDoc = null
+            if (packAutoMail) vm.repackAndPrepare(doc,mailRecipient,mailTitle,mailMessageMB,zipEncoding,packSplit,packApproved)
+            else vm.repack(doc,packLimit,packSplit,zipEncoding,packApproved)
+        }, enabled = !busy && packApproved && (!packAutoMail || mailRecipient.isNotBlank())) { Text(if(packAutoMail) "압축·메일 자동 구성" else "압축 만들기") } },
         dismissButton = { TextButton({ packDoc = null }) { Text("취소") } }) }
+    if (archiveMailDialog) AlertDialog(onDismissRequest={archiveMailDialog=false},title={Text("선택 압축파일 자동 메일 구성")},
+        text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Text("선택한 ZIP·분할 조각만 메일로 구성합니다. 조각은 순서대로 묶고, 메일당 첨부 합계는 10MB 이하입니다. 마지막 승인 전에는 발송하지 않습니다.")
+            Field(mailRecipient,{mailRecipient=it},"수신자 이메일",!busy,keyboard=KeyboardType.Email)
+            Field(mailTitle,{mailTitle=it},"메일 제목",!busy)
+            Field(mailMessageMB,{mailMessageMB=it},"인코딩 후 메시지 한도 MB",!busy,keyboard=KeyboardType.Number)
+            Text("기본 14MB는 첨부 10MB의 인코딩 여유입니다. 전체 메시지 제한이 따로 있으면 그 값으로 낮춰 주세요.",style=MaterialTheme.typography.bodySmall)
+            Text("현재 미승인 메일 구성은 선택한 압축파일 작업으로 바뀝니다. 원본·이력·승인된 전송은 보존합니다.",style=MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(packApproved,{packApproved=it});Text("ZIP 및 분할 형식의 전송을 승인받았습니다.",style=MaterialTheme.typography.bodySmall) }
+        }},confirmButton={TextButton({archiveMailDialog=false;vm.prepareArchiveSelection(mailRecipient,mailTitle,mailMessageMB,packApproved)},enabled=!busy&&packApproved&&mailRecipient.isNotBlank()){Text("메일 목록 자동 구성")}},
+        dismissButton={TextButton({archiveMailDialog=false}){Text("취소")}})
     if (problem.isNotEmpty()) AlertDialog(onDismissRequest = { problem = "" }, title = { Text("확인해 주세요") }, text = { Text(problem) },
         confirmButton = { TextButton({ problem = "" }) { Text("닫기") } })
     resolving?.let { row -> AlertDialog(onDismissRequest = { resolving = null }, title = { Text("서버 접수 여부 확인") },
@@ -246,7 +280,7 @@ fun stateText(state: String) = when (state) {
 
 @Composable private fun FilesScreen(
     docs: List<Doc>, policy: Policy?, processing: Boolean, busy: Boolean,
-    onAdd: () -> Unit, onFolder: () -> Unit, onSort: () -> Unit, onExclude: () -> Unit,
+    onAdd: () -> Unit, onFolder: () -> Unit, onArchiveMail: () -> Unit, onSort: () -> Unit, onExclude: () -> Unit,
     onToggle: (String) -> Unit, onMove: (String, Int) -> Unit, onSplit: (Doc) -> Unit,
     onNext: () -> Unit, onPreview: (Doc) -> Unit, onZip: (Doc) -> Unit
 ) {
@@ -257,6 +291,9 @@ fun stateText(state: String) = when (state) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
         item { PageHeading(if (processing) "파일 처리" else "파일 선택", if (processing) "크기와 형식을 확인하고 전송할 자료를 준비하세요." else "필요한 문서를 모으고 전송할 파일을 선택하세요.") }
         item { FileOverview(docs, policy) }
+        if (docs.any { it.included && isArchiveName(it.name) }) item {
+            FilledTonalButton(onArchiveMail,enabled=!busy,modifier=Modifier.fillMaxWidth()) { Text("선택 압축파일 자동 메일 구성 · 10MB") }
+        }
         if (!processing) item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onAdd, Modifier.weight(1f).height(50.dp), enabled = !busy, shape = RoundedCornerShape(14.dp)) {
@@ -495,4 +532,5 @@ fun stateText(state: String) = when (state) {
         confirmButton = { TextButton({ clearConfirmation = false; onClear() }) { Text("정리하기") } },
         dismissButton = { TextButton({ clearConfirmation = false }) { Text("취소") } })
 }
+
 
