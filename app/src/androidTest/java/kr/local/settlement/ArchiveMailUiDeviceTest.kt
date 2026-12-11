@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import net.lingala.zip4j.io.outputstream.ZipOutputStream
+import net.lingala.zip4j.io.outputstream.SplitOutputStream
+import net.lingala.zip4j.model.enums.CompressionMethod
 import net.lingala.zip4j.model.ZipParameters
 import org.junit.Assert.*
 import org.junit.Rule
@@ -18,6 +20,35 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class ArchiveMailUiDeviceTest {
     @get:Rule val ui=createAndroidComposeRule<MainActivity>()
+    @Test fun importingEqualContentVolumesPreservesEachPosition() {
+        val context=ui.activity
+        val vm=ViewModelProvider(ui.activity)[MainViewModel::class.java]
+        ui.waitUntil(15000){!vm.busy.value}
+        ui.runOnIdle{vm.newWork()};ui.waitUntil(15000){!vm.busy.value}
+        val dir=File(context.filesDir,"documents/duplicate-volumes-${UUID.randomUUID()}").apply{mkdirs()}
+        val master=File(dir,"동일조각.zip")
+        try {
+            ZipOutputStream(SplitOutputStream(master,MB),Charsets.UTF_8).use { zip->
+                zip.putNextEntry(ZipParameters().apply {
+                    fileNameInZip="더미.pdf";compressionMethod=CompressionMethod.STORE;entrySize=4200000
+                })
+                val bytes=ByteArray(65536){42};var remaining=4200000
+                while(remaining>0){val n=minOf(remaining,bytes.size);zip.write(bytes,0,n);remaining-=n}
+                zip.closeEntry()
+            }
+            val files=dir.listFiles()!!.toList()
+            assertTrue("Fixture must contain equal bytes at different volume names",files.groupBy{hash(it)}.any{it.value.size>1})
+            val uris=files.map{FileProvider.getUriForFile(context,"${context.packageName}.files",it)}
+            ui.runOnIdle{vm.import(uris)}
+            ui.waitUntil(20000){!vm.busy.value&&vm.docs.value.size==files.size}
+            assertEquals(files.map{it.name}.toSet(),vm.docs.value.map{it.name}.toSet())
+            verifyArchiveEndRecords(validatedArchives(vm.docs.value))
+            assertTrue(vm.docs.value.all{File(it.path).exists()})
+        } finally {
+            ui.runOnIdle{vm.newWork()};ui.waitUntil(15000){!vm.busy.value}
+            dir.deleteRecursively()
+        }
+    }
     @Test fun selectedZipOpensMailReviewAndNeverSendsBeforeApproval() {
         val context=ui.activity
         val vm=ViewModelProvider(ui.activity)[MainViewModel::class.java]

@@ -136,8 +136,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         var base = _docs.value.map { if (it.id == sourceId) it.copy(included = false, note = sourceNote) else it }
         val hashes = base.map { it.sha256 }.toMutableSet()
         val duplicateFiles = mutableListOf<File>()
+        val archiveTokens = base.filter { isArchiveName(it.name) }.map { it.name.lowercase() + ":" + it.sha256 }.toMutableSet()
         val unique = incoming.filter {
-            if (preserveParts || hashes.add(it.sha256)) true else {
+            // Equal volume bytes at different positions are still required for reassembly.
+            val keep = if (preserveParts) true else if (isArchiveName(it.name)) {
+                archiveTokens.add(it.name.lowercase() + ":" + it.sha256).also { if (it) hashes.add(it.sha256) }
+            } else hashes.add(it.sha256)
+            if (keep) true else {
                 duplicateFiles += File(it.path)
                 // If rewriting a PDF leaves identical bytes, keep the retained copy usable.
                 if (it.included && sourceId != null) base = base.map { old ->
