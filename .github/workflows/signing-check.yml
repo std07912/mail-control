@@ -1,0 +1,20 @@
+name: Verify update signing key
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/signing-check.yml']
+permissions:
+  contents: read
+jobs:
+  signing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: .signing/debug.keystore
+          key: settlement-explicit-debug-signing-v3
+          fail-on-cache-miss: true
+      - name: Check update key is available
+        run: test -s .signing/debug.keystore
