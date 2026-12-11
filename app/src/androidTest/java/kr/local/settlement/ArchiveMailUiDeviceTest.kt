@@ -76,7 +76,8 @@ class ArchiveMailUiDeviceTest {
             ui.onNodeWithText("메일 목록 자동 구성").performClick()
             ui.waitUntil(20000){!vm.busy.value&&vm.draft.value.isNotEmpty()}
             ui.onNodeWithText("메일 구성").assertIsDisplayed()
-            ui.onNodeWithText("전체 검토 후 발송 승인").performScrollTo().assertIsDisplayed()
+            ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("전체 검토 후 발송 승인"))
+            ui.onNodeWithText("전체 검토 후 발송 승인").assertIsDisplayed()
             assertEquals("receiver@example.com",vm.draft.value.single().recipient)
             assertTrue(vm.draft.value.all{parseDocs(it.attachments).sumOf{d->d.size}<=10*MB})
             assertEquals(before,runBlocking{dao.all().size})
