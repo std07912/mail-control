@@ -224,7 +224,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun prepareArchiveSelection(recipient: String, title: String, messageMB: String, approved: Boolean) = runTask("압축 조각 자동 메일 구성") {
-        val files = _docs.value.filter { it.included }
+        val files = _docs.value.filter { it.included && isArchiveName(it.name) }
         val plan = ArchiveMailPlanner(context).fromExisting(files,settings.value,recipient,title,messageMB,approved)
         commitArchivePlan(plan)
     }

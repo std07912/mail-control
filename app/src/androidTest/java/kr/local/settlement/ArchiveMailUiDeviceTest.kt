@@ -26,6 +26,7 @@ class ArchiveMailUiDeviceTest {
         ZipOutputStream(source.outputStream(),Charsets.UTF_8).use{zip->
             zip.putNextEntry(ZipParameters().apply{fileNameInZip="검증.pdf"});zip.write(byteArrayOf(1,2,3,4));zip.closeEntry()
         }
+        val extraPdf=File(context.filesDir,"documents/unrelated-${UUID.randomUUID()}.pdf").apply{writeBytes(byteArrayOf(7,8,9))}
         val dao=(context.applicationContext as SettlementApp).db.mails()
         val before=runBlocking{dao.all().size}
         try {
@@ -33,7 +34,9 @@ class ArchiveMailUiDeviceTest {
             ui.runOnIdle{vm.newWork()};ui.waitUntil(15000){!vm.busy.value}
             ui.runOnIdle{vm.saveAccount("dummy@naver.com","dummy-test-only")};ui.waitUntil(15000){!vm.busy.value}
             val uri=FileProvider.getUriForFile(context,"${context.packageName}.files",source)
-            ui.runOnIdle{vm.import(listOf(uri))};ui.waitUntil(15000){!vm.busy.value&&vm.docs.value.size==1}
+            val extraUri=FileProvider.getUriForFile(context,"${context.packageName}.files",extraPdf)
+            ui.runOnIdle{vm.import(listOf(uri,extraUri))};ui.waitUntil(15000){!vm.busy.value&&vm.docs.value.size==2}
+            val extraCopy=vm.docs.value.single{it.name==extraPdf.name}.path
             ui.onNodeWithText("파일").performClick()
             ui.onNodeWithText("선택 압축파일 자동 메일 구성 · 10MB").performScrollTo().performClick()
             ui.onNodeWithText("수신자 이메일").performTextReplacement("receiver@example.com")
@@ -47,9 +50,11 @@ class ArchiveMailUiDeviceTest {
             assertTrue(vm.draft.value.all{parseDocs(it.attachments).sumOf{d->d.size}<=10*MB})
             assertEquals(before,runBlocking{dao.all().size})
             assertTrue(source.exists())
+            assertTrue(extraPdf.exists() && File(extraCopy).exists())
+            assertTrue(vm.draft.value.flatMap{parseDocs(it.attachments)}.none{it.name==extraPdf.name})
         } finally {
             ui.runOnIdle{vm.newWork()};ui.waitUntil(15000){!vm.busy.value}
-            source.delete()
+            source.delete();extraPdf.delete()
             if(previous==null)store.clear() else store.save(previous.first,previous.second)
         }
     }

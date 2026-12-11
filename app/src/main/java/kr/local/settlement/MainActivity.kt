@@ -76,7 +76,7 @@ fun stateText(state: String) = when (state) {
     LaunchedEffect(busy) {
         if (!busy && !initialNavigationDone) { initialNavigationDone = true; if (accountEmail.isNotEmpty()) tab = 0 }
     }
-    LaunchedEffect(archivePrepared) { if (archivePrepared > 0) tab = 2 }
+    LaunchedEffect(archivePrepared, draft.isNotEmpty()) { if (archivePrepared > 0 && draft.isNotEmpty()) tab = 2 }
     var minimize by rememberSaveable { mutableStateOf(false) }
     var newWorkConfirmation by remember { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf(false) }
@@ -150,7 +150,7 @@ fun stateText(state: String) = when (state) {
                     onAdd = { files.launch(arrayOf("*/*")) }, onFolder = { folder.launch(null) },
                     onArchiveMail = {
                         mailRecipient = settings.recipient;mailTitle = settings.title
-                        mailMessageMB = if (settings.messageMB == "13") "14" else settings.messageMB
+                        mailMessageMB = settings.messageMB
                         packApproved = false;archiveMailDialog = true
                     }, onSort = vm::sort, onExclude = vm::excludeUnapprovedSelection, onToggle = vm::toggle,
                     onMove = vm::move, onSplit = { pdfWarning = it }, onNext = { tab = if (tab == 0) 1 else 2 },
@@ -218,7 +218,7 @@ fun stateText(state: String) = when (state) {
                     }, label = { Text(label) })
                 }
             }
-            OutlinedButton({ packDoc = doc; zipDoc = null; packApproved = false;mailRecipient = settings.recipient;mailTitle = settings.title;mailMessageMB = if(settings.messageMB == "13") "14" else settings.messageMB }, enabled = zipItems.isNotEmpty()) { Text("소용량 ZIP 만들기") }
+            OutlinedButton({ packDoc = doc; zipDoc = null; packApproved = false;mailRecipient = settings.recipient;mailTitle = settings.title;mailMessageMB = settings.messageMB }, enabled = zipItems.isNotEmpty()) { Text("소용량 ZIP 만들기") }
             LazyColumn(Modifier.heightIn(max = 300.dp)) { items(zipItems) { Text(it, Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodySmall) } }
         } },
         confirmButton = { TextButton({ zipDoc = null; vm.extract(doc, zipEncoding) }, enabled = zipItems.isNotEmpty()) { Text("승인된 문서 해제") } }, dismissButton = { TextButton({ zipDoc = null }) { Text("취소") } }) }
