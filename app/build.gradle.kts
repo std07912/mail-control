@@ -35,7 +35,7 @@ android {
         initWith(buildTypes.getByName("debug"))
         applicationIdSuffix = ".preview"
         versionNameSuffix = "-preview"
-        signingConfig = signingConfigs.getByName("preview")
+        signingConfig = signingConfigs.getByName(if (System.getenv("SETTLEMENT_PREVIEW_KEY") != null) "preview" else "debug")
         manifestPlaceholders["appLabel"] = "정산전송 새버전"
         matchingFallbacks += listOf("debug")
     }
